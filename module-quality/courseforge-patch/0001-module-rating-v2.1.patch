@@ -1,0 +1,537 @@
+From 75cb3e4362e8eaa2f07498ad984a0773a672423e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 4 Dec 2026 17:04:53 +0000
+Subject: [PATCH] Module rating v2.1: SANS-benchmarked module rubric, free
+ module readings (handoff vs real order, unassessed lessons, lab placement,
+ solved-lab leak), anchor calibration (4 Dec 2026)
+
+Report-only: nothing here blocks a build (owner rule: a new check is measured before it blocks).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_018LA983MhV4VAvvw2tHrivV
+---
+ docs/MODULE-RATING.md             | 117 +++++++++++++
+ package.json                      |   1 +
+ scripts/quality/README.md         |   1 +
+ scripts/quality/module_measure.py | 282 ++++++++++++++++++++++++++++++
+ tests/moduleMeasure2026-12-04.py  |  74 ++++++++
+ 5 files changed, 475 insertions(+)
+ create mode 100644 docs/MODULE-RATING.md
+ create mode 100644 scripts/quality/module_measure.py
+ create mode 100644 tests/moduleMeasure2026-12-04.py
+
+diff --git a/docs/MODULE-RATING.md b/docs/MODULE-RATING.md
+new file mode 100644
+index 0000000..249c949
+--- /dev/null
++++ b/docs/MODULE-RATING.md
+@@ -0,0 +1,117 @@
++# Module rating (MODULE-RATING v2.1, 4 Dec 2026)
++
++Companion to `docs/RATING-V2.md`. Free readings: `python3 -I scripts/quality/module_measure.py <module.json>` (`npm run rating:module -- <module.json>`). Calibration record (five blind raters on three models, rubric critique, answer key) is kept outside this repo in the ZimmermanTools branch `claude/cybersecurity-module-quality-tsbnzu`, folder `module-quality/`.
++
++RATING-V2 (A–H) rates lessons. This sheet rates only what exists at the **module** level: whether the
++lessons, labs and quiz add up to one job-shaped unit. **Rule: a module criterion may only cite evidence that
++spans two or more lessons** (otherwise it is a lesson defect and belongs to RATING-V2; nothing is counted twice).
++
++Three parts, never added together: gates (pass/fail), readings (numbers, never targets), judged criteria
++(C1–C8, 1–5, two blind raters from different model families, anchors first).
++
++## Why this shape: the SANS benchmark, scaled to a phone
++
++Checked 4 Dec 2026 from public SANS course pages (reached through search summaries; sans.org was blocked from
++the research session, so recheck any count before quoting it):
++
++- **One case runs through the course.** FOR508 and FOR572 carry one enterprise intrusion dataset through every
++  section; SEC401/SEC504 reuse one fictitious company.
++- **Attack first, then the evidence, then the lab.** SEC541 opens each section with a real attack, then builds the
++  detection, then labs it.
++- **Labs are the spine.** 20–45 labs a course (FOR508: 35), so several per section, each on the case data.
++- **Integration and far transfer are course-level.** The last section is a whole-day challenge (FOR508's
++  "APT Threat Group Incident Response Challenge", FOR509's multi-cloud challenge) ending in a deliverable.
++- **Built around external objectives.** Each course is "built around" one GIAC certification's objectives.
++- **No per-section quiz seen** in the summaries. Proof of skill is the lab; the external exam is separate. Our module quiz is our own
++  addition, so here it carries retrieval and spacing (Dunlosky 2013: practice testing and spaced practice are
++  high-utility; interleaving only moderate).
++
++A phone module (~60–110 min) is about **a quarter of a SANS section** — one or two lab blocks, not a mini-course.
++So each module gets a small culminating deliverable; the full integrating challenge and far transfer are rated for
++the course (RATING-V2 "Capstone" and "loop count"), not for every module.
++
++Frameworks behind the criteria: Quality Matters alignment (every outcome assessed; materials and activities
++support it), backward design (outcomes → evidence → lessons), Merrill (problem-centred; activate → demonstrate →
++apply → integrate), 4C/ID (whole tasks simple → complex; support fades).
++
++## 1. Gates (pass/fail; a failed gate means "not ready", never "rated lower")
++
++| Gate | Passes when | Where it is read |
++|---|---|---|
++| G1 Promise shipped | the export carries the module question and 2–4 outcomes, each an observable verb + object ("rank the paths into plat-prod-1", not "understand threat models") | `opening.outcomes` + module question in the export |
++| G2 Outcomes trace up | every module outcome names the course outcome (CO-xx) it serves; cert courses also name the exam objective | `servesOutcomeIds` / cert plan |
++| G3 Outcomes assessed | every outcome has ≥1 quiz item or graded lab step that needs it; a rater re-derives the map for a sample of 3 and agrees | publish objective map (`objectiveAssessment.ts`) + rater sample |
++| G4 No forward use | no idea is used before the lesson that teaches it (plan check P2 passed **and** the built lessons still hold to it) | knowledge-map `teaches/uses`; rater spot-check |
++| G5 Solve-run | a blind solver given only the lessons before each lab completes every graded step and reproduces the key | `moduleNoKeyPrecheck` (off unless `NOKEY_PRECHECK=on`; scoping it to prior lessons is new work) |
++| G6 One fact, one value | case facts (names, hosts, accounts, times, hashes) agree wherever they recur in lessons, labs and quiz | `moduleConsistency.ts`, quality4 C1–C4 |
++| G7 Honest time | lesson + lab minutes sum to the module label within 15% | RATING-V2 time gate |
++| G8 Open and close | the module opening (or lesson 1) names the case moment, the module question **and the work product the learner will make**; the last lesson names what was produced, answers the question, and says what the next module needs. Missing any part fails | export + `module_measure.py` R-close |
++| G9 No solved lab | no lesson exhibit, example or check prints a lab's expected search, result rows or verdicts before the lab (the lab is the proof of skill) | rater; free check proposed |
++
++## 2. Readings (reported beside the anchors; never writer targets)
++
++From `module_measure.py` (free, lexical; leads, not verdicts) and `measure.ts`:
++lessons / labs / quiz items · minutes per lesson (min/median/max) · hands-on share · lesson position of each lab ·
++teach-to-practice gap (lessons between teaching a procedure and first practising it) · handoff chain (lesson n's
++"next lesson" line matches the lesson that really follows, n of N−1) · artifact chain (lessons that consume
++something an earlier lesson produced; rater count until the plan's `buildsOn/setsUp` is exported) · items per
++lesson and lessons with none · items per outcome · items needing two or more lessons · items from earlier modules
++(n/a for module 1) · raw evidence exhibits · near-duplicate section pairs (≥25% shared 6-word runs) · terms used
++before their teaching lesson · pass mark.
++
++## 3. Judged criteria (1–5; 1, 3, 5 described; 2 and 4 between; cite cross-lesson evidence only)
++
++When a module fits between anchors (e.g. strict order but no shared case on C2), score the lower anchor that is
++fully met plus one half point per extra property met.
++
++| | 1 | 3 | 5 |
++|---|---|---|---|
++| **C1 Evidence matches outcome** (core) | Most outcomes are tested by recall only | Every outcome is tested, but at least one below its verb (a "rank" outcome tested by "name") | Every outcome is tested by doing its verb on the case's data |
++| **C2 Case chain** (core) | Lessons share no artifacts; lessons could be shuffled | A shared setting, but fewer than half the teaching lessons use something an earlier lesson produced | Every teaching lesson uses an artifact an earlier one produced (the boundary map feeds the tree, the tree feeds the ranking); swapping any two lessons breaks a named dependency |
++| **C3 Scope and economy** | A step the outcomes need is never taught | All steps taught; one is repeated across lessons, or one lesson serves no outcome | In/out scope stated; each needed step taught once; every lesson serves an outcome |
++| **C4 Practice placement and fading** (core) | No practice on the case, or only a single block at the very end | Practice follows some procedures; support is the same throughout | Each procedure is practised within one lesson of being taught; support falls from worked example → guided → unaided across the module |
++| **C5 Evidence realism** | The case exists only in prose | Raw records exist but are clean, single-source or pre-highlighted | Raw records with noise, a stated source and time, at least one pivot across two sources; the adversary action is shown before the detection |
++| **C6 Culminating deliverable** (core) | No end task, or it needs one lesson only | An end task needs two or more lessons, but has no standard and wrong choices change nothing | The learner produces a named work product (ranked model, baseline, scoping memo) that needs most lessons, checked against a model answer or checklist; wrong choices change the result |
++| **C7 Variation** | All practice reuses the worked example's values | New values, same structure | At least one task changes a condition (host, actor, constraint) and asks what changes in the method |
++| **C8 Cumulative retrieval** | Quiz tests one lesson per item, nothing earlier | Some items combine lessons, or some return to earlier modules, not both | ≥ a quarter of items need two or more lessons, and ≥2 items revisit earlier modules (module 1: the combining test only) |
++
++## 4. Verdict (no averaged number)
++
++1. Any failed gate → **Not ready**.
++2. **SANS-grade, phone-scaled**: every criterion ≥3 on the *lower* rater's score, and the four core criteria
++   (C1, C2, C4, C6) ≥4.
++3. **Usable, not SANS-grade**: every criterion ≥3, a core criterion below 4.
++4. **Rework**: any criterion below 3.
++
++Always print the lowest criterion and the count below 4. A rater gap of 2 or more goes to a third read, never to an average.
++
++## 5. Rating procedure
++
++As RATING-V2 §4: two raters from two model families, blind (export + story + world only), anchors first.
++Anchor set for modules: HIGH (anchor-4), LOW (Purple Team M1), TRAP (lesson damage) and **MTRAP** (anchor-4 with
++lessons reordered and three lessons' quiz items removed — identical lesson text, so only module-level criteria
++may drop). A rater is dropped if MTRAP does not score at least 1.5 below HIGH on C2 and on C4, or if it moves C5 (which
++the reorder cannot touch) by more than 0.5. (C8 is not a test: removing three items leaves the share of
++combining items about the same; both v2 raters scored it within 0.5.)
++
++## 6. Calibration, 4 Dec 2026 (what the anchors score)
++
++Five blind raters: three on the v1 draft (Opus, Sonnet, Fable), two on this sheet (Opus, Sonnet); one more
++model (Fable) critiqued the rubric. **Single model family (Claude):** RATING-V2 asks for two families; run a
++GPT or Gemini rater before treating these as final.
++
++| Module | v1 median MQ, Opus / Sonnet / Fable | v2 C1–C8, Opus / Sonnet | v2 verdict (gates aside) |
++|---|---|---|---|
++| HIGH anchor-4 | 3.5 / 3.5 / 3.5 | 3,4.5,4,3,3.5,4,4,3.5 / 3.5,4.5,4,3,3,3,3.5,3.5 | Usable, not SANS-grade (C1, C4, C6 core below 4) |
++| MTRAP (HIGH reordered) | 2 / 2 / 2 | 2,2,3.5,2,3.5,1.5,4,3.5 / 2.5,1.5,4,1.5,3,2,3,3.5 | Rework |
++| TRAP | 2.5 / 3 / 2.5 | 2,4,3,1,2,1,3,3 / 2.5,4,4,1,2,1,2.5,3 | Rework |
++| LOW Purple Team M1 | 2 / 2.5 / 2 | 2,3,2,2,3,1,3,3.5 / 2.5,4,2.5,2,2.5,1.5,2.5,3 | Rework |
++
++- Every rater ranked HIGH first and caught every planted module defect (0 of 8 handoffs, three unassessed
++  lessons, lab before its lesson). The two v2 raters were within 1 point on every criterion of every module.
++- HIGH fails G1 only because its export has no module opening (an export gap), and G9 (lesson 9 shows the lab's
++  rows). Its real module-level weaknesses, named by all five raters: graded practice covers only lessons 8–9;
++  the threat-model method (tree, ranking, exclusion) is tested only by recognition; no work product spans the
++  module; no item reaches back to the introduction module.
++- The LOW rater packs of 4 Dec left out LOW's module opening (a renderer bug since fixed); LOW does ship three
++  outcomes but no question, and its "draft a charter" outcome is never assessed, so its verdict is unchanged.
+diff --git a/package.json b/package.json
+index c07b322..d21c62d 100644
+--- a/package.json
++++ b/package.json
+@@ -6,6 +6,7 @@
+     "dev": "next dev",
+     "rating:measure": "tsx scripts/courseRating/measure.ts",
+     "rating:checklist": "python3 -I scripts/quality/quality4_score.py",
++    "rating:module": "python3 -I scripts/quality/module_measure.py",
+     "dev:logged": "sh scripts/dev-logged.sh",
+     "build": "next build",
+     "start": "next start",
+diff --git a/scripts/quality/README.md b/scripts/quality/README.md
+index b0821ba..a17673c 100644
+--- a/scripts/quality/README.md
++++ b/scripts/quality/README.md
+@@ -2,3 +2,4 @@
+ 
+ - `python3 -I scripts/quality/quality4_score.py <published-module.json> [--world <story.md>] [--json out.json] [--md out.md]` — the "quality 4" checklist (22-23 machine checks, PASS/FAIL/N/A with the number behind each). Proxies only: it cannot see wrong facts. The ONLY copy since 2 Dec 2026 (the backup in `~/CourseForgeBackups/quality4-review-2026-11-24/checklist/` now just runs this file); that copy turned on the SANS readings S2-S10, C1 times now count only for an alert/incident id next to a raise verb, and `--story <story.md>` checks the story's pinned times (C5). Sheets from before 2 Dec are not comparable. Test: `python3 -I tests/scorerTimes2026-12-02.py`. `npm run rating:checklist -- <module.json>`.
+ - `npx tsx scripts/courseRating/measure.ts --module <published-module.json> [--story <story.md>] [--world <index.json>] [--db <dev.db>] --out-dir <dir>` — the RATING-V2 measured sheet plus its four gates (`docs/RATING-V2.md`; anchors in `content/rating-anchors/`, HIGH = anchor-4). `npm run rating:measure -- --module <module.json> --out-dir <dir>`. Without `--db` the accuracy and leak gates print NOT_RUN.
++- `python3 -I scripts/quality/module_measure.py <module.json> [--json out.json]` — MODULE-level readings for `docs/MODULE-RATING.md` (4 Dec 2026): counts, minutes, handoff chain checked against the lesson that really follows, case names, lessons with no quiz item (G3), lab placed after the lessons it needs (G5), lab solution printed in an earlier lesson (G9), repeats, objective climb, close. Lexical proxies: leads for a rater, never a block. `npm run rating:module -- <module.json>`. Test: `python3 -I tests/moduleMeasure2026-12-04.py`.
+diff --git a/scripts/quality/module_measure.py b/scripts/quality/module_measure.py
+new file mode 100644
+index 0000000..0ca9153
+--- /dev/null
++++ b/scripts/quality/module_measure.py
+@@ -0,0 +1,282 @@
++#!/usr/bin/env python3
++"""Module-level readings for docs/MODULE-RATING.md, plus free gate proxies (G1, G3, G5, G9) and readings.
++
++Free: no model, no network, no database. Reads one module export (the shape of
++content/rating-anchors/*/module.json or published-*.json). Readings are numbers to hold
++beside the anchors, never writer targets. Proxies only: lexical, so a reading can miss
++or over-flag; the gates printed here are LEADS for a rater, not verdicts.
++
++usage: python3 -I scripts/quality/module_measure.py module.json [--order 0,1,..] [--drop-quiz-matching "a|b"] [--json out.json]
++"""
++import argparse, json, re, statistics, sys
++from collections import Counter
++
++STOP = set("""a an the and or but if then than that this these those of to in on at by for from with without into onto
++over under as is are was were be been being it its they them their there here what which who whom whose when where why how
++not no can could should would will may might must do does did done has have had you your we our us he she his her one two
++three each every any some all more most less least very just only also so such same other another first next last lesson
++module question asks page step steps case before after while until between because about through out up down off again
++new now still yet ever never often usually make makes made use uses used using need needs needed read reads see shows show
++says say said tell tells told know knows known way ways part parts thing things time times""".split())
++WORD = re.compile(r"[A-Za-z][A-Za-z0-9_.:/-]*[A-Za-z0-9]|[A-Za-z]")
++NEXT_LINE = re.compile(r"(?:the next lesson|next,? we|next you|next:)\s+(?:asks|shows|looks at|turns to|starts|covers)?\s*(.*)", re.I)
++
++
++def words(s):
++    return [w.lower().strip(".:/-") for w in WORD.findall(s or "")]
++
++
++def content_words(s):
++    return [w for w in words(s) if len(w) > 2 and w not in STOP]
++
++
++def flat(v):
++    if v is None:
++        return ""
++    if isinstance(v, str):
++        return v
++    if isinstance(v, (int, float, bool)):
++        return ""
++    if isinstance(v, list):
++        return "\n".join(flat(x) for x in v)
++    if isinstance(v, dict):
++        return "\n".join(flat(x) for k, x in v.items() if k not in ("id", "stable_id", "status", "order", "sources"))
++    return ""
++
++
++def lesson_text(d):
++    return flat({k: v for k, v in d.items() if not k.startswith("reading_")})
++
++
++def shingles(s, n=6):
++    w = words(s)
++    return {" ".join(w[i:i + n]) for i in range(max(0, len(w) - n + 1))}
++
++
++def main():
++    ap = argparse.ArgumentParser()
++    ap.add_argument("module")
++    ap.add_argument("--order")
++    ap.add_argument("--drop-quiz-matching", default="")
++    ap.add_argument("--json")
++    a = ap.parse_args()
++    m = json.load(open(a.module))
++    items = m.get("content", [])
++    if a.order:
++        items = [items[int(i)] for i in a.order.split(",")]
++    drops = [s.lower() for s in a.drop_quiz_matching.split("|") if s]
++    quiz = [q for q in m.get("quizzes", []) if not any(s in q.get("question", "").lower() for s in drops)]
++    lessons = [(i, it) for i, it in enumerate(items) if it.get("type") == "lesson_body"]
++    labs = [(i, it) for i, it in enumerate(items) if it.get("type") != "lesson_body"]
++    ws_labs = m.get("workstation_labs") or []
++    out = []  # (id, status, text)
++
++    def add(i, s, t):
++        out.append((i, s, t))
++
++    # ---------------- R1 counts
++    add("R1", "number", f"lessons {len(lessons)}, in-list labs {len(labs)}, workstation labs {len(ws_labs)}, quiz items {len(quiz)}")
++
++    # ---------------- R2 minutes and hands-on share
++    mins = [it.get("estimated_time_minutes") or 0 for _, it in lessons]
++    lab_min = sum((it.get("estimated_time_minutes") or 0) for _, it in labs)
++    total = sum(mins) + lab_min
++    if mins:
++        add("R2-minutes", "number", f"lesson minutes min {min(mins)} / median {statistics.median(mins)} / max {max(mins)}; labs {lab_min}; total {total}; module label {m.get('reading_minutes')}")
++    share = (lab_min / total) if total else 0
++    add("R2-hands-on", "number" if share >= 0.15 else "warn", f"in-list lab minutes / total = {share:.0%} (workstation labs not timed here; guided practice inside lessons not counted)")
++
++    # ---------------- module promise visible to a rater/learner
++    op = m.get("opening") or {}
++    outcomes = op.get("outcomes") or []
++    q = op.get("question") or m.get("question")
++    add("G1-promise", "pass" if (op.get("incident") and 2 <= len(outcomes) <= 4 and q) else "fail",
++        f"module opening in export: incident {'yes' if op.get('incident') else 'no'}, outcomes {len(outcomes)} (needs 2-4), "
++        f"module question {'yes' if q else 'no (not an export field yet)'}")
++
++    # per-lesson data
++    L = []
++    for pos, (idx, it) in enumerate(lessons):
++        d = it.get("data", {})
++        text = lesson_text(d)
++        terms = [str(k.get("term") if isinstance(k, dict) else k).strip() for k in (d.get("key_terms") or [])]
++        terms = [t for t in terms if t and t.lower() != "none"]
++        secs = d.get("sections") or []
++        last = flat(secs[-1]) if secs else ""
++        ending = flat(d.get("ending")) or last
++        L.append(dict(pos=pos, idx=idx, title=it.get("title", ""), d=d, text=text, terms=terms,
++                      oq=d.get("opening_question") or "", ending=ending + "\n" + flat(d.get("summary"))))
++
++    # ---------------- R3 handoff chain: lesson n's "next lesson asks X" vs lesson n+1's opening question/title
++    ok, checked, bad = 0, 0, []
++    for a_, b_ in zip(L, L[1:]):
++        mt = NEXT_LINE.search(a_["ending"])
++        if not mt:
++            continue
++        checked += 1
++        # the promise plus the sentence before it ("... how far tenants trust each other. The next lesson asks that question.")
++        before = re.split(r"(?<=[.!?])\s+", a_["ending"][:mt.start()].strip())
++        promised = set(content_words(mt.group(1) + " " + (before[-1] if before else "")))
++        target = set(content_words(b_["oq"] + " " + b_["title"]))
++        others = [set(content_words(x["oq"] + " " + x["title"])) for x in L if x is not b_ and x is not a_]
++        hit = len(promised & target)
++        best_other = max((len(promised & o) for o in others), default=0)
++        if hit >= 2 and hit >= best_other:
++            ok += 1
++        else:
++            bad.append(f"{a_['pos']+1}->{b_['pos']+1}")
++    n_pairs = max(0, len(L) - 1)
++    add("R3-handoff", "number" if not bad else "warn",
++        f"'next lesson' lines that match the lesson that really follows: {ok} of {checked} found (of {n_pairs} pairs)" + (f"; mismatched {', '.join(bad)}" if bad else ""))
++
++    # ---------------- R4 case continuity: proper names / ids shared across lessons
++    ent = re.compile(r"\b(?:[A-Z][a-z]+ [A-Z][a-z]+|[A-Z]{2,}[-_][A-Z0-9-]{2,}|[a-z]+-[a-z]+-\d+)\b")
++    per = [set(ent.findall(x["text"])) for x in L]
++    cnt = Counter(e for s in per for e in s)
++    common = [e for e, c in cnt.most_common(8) if c >= 2]
++    with_case = sum(1 for s in per if s & set(common))
++    add("R4-case", "number", f"lessons using the module's recurring case names {with_case} of {len(L)}; top names: {', '.join(common[:6]) or 'none'}")
++
++    # ---------------- G4 forward use: a lesson's key term used in an EARLIER lesson (outside its own key terms)
++    fwd = []
++    for j, x in enumerate(L):
++        for t in x["terms"]:
++            tl = t.lower()
++            if len(tl) < 5 or tl in STOP:
++                continue
++            pat = re.compile(r"\b" + re.escape(tl) + r"s?\b", re.I)
++            for i in range(j):
++                body = flat({k: v for k, v in L[i]["d"].items() if k not in ("key_terms",) and not k.startswith("reading_")})
++                if pat.search(body):
++                    # used earlier: fine only if that earlier lesson also defines it
++                    if not any(tl == u.lower() for u in L[i]["terms"]):
++                        fwd.append(f"'{t}' (taught in {j+1}) used in {i+1}")
++                    break
++    add("R11-forward-use", "number",
++        f"key terms used in an earlier lesson before the lesson that teaches them: {len(fwd)}" + (f" ({'; '.join(fwd[:8])})" if fwd else ""))
++
++    # ---------------- R6 / G3 lesson -> quiz map (related_content_id if present, else distinctive-term match)
++    df = Counter()
++    lw = []
++    for x in L:
++        s = set(content_words(x["text"]))
++        lw.append(s)
++        df.update(s)
++    n = len(L)
++    distinct = [{w for w in s if df[w] <= max(1, n // 3)} for s in lw]
++    uniq = [{w for w in s if df[w] == 1} for s in lw]
++    ids = {str(it.get("id")): pos for pos, (idx, it) in enumerate(lessons) if it.get("id")}
++    hits = [0] * n
++    multi = 0
++    for q in quiz:
++        rid = str(q.get("related_content_id") or "")
++        qtext = q.get("question", "") + " " + flat(q.get("options")) + " " + (q.get("explanation") or "")
++        qs = set(content_words(qtext))
++        scores = [len(qs & d) for d in distinct]
++        if rid in ids:
++            hits[ids[rid]] += 1
++        elif scores and max(scores) > 0:
++            hits[scores.index(max(scores))] += 1
++        strong = [1 for u in uniq if len(qs & u) >= 2]
++        if len(strong) >= 2:
++            multi += 1
++    zero = [f"{i+1} {L[i]['title']}" for i, h in enumerate(hits) if h == 0]
++    add("R6-items-per-lesson", "number", "items per lesson: " + ", ".join(str(h) for h in hits))
++    add("G3-every-lesson-assessed", "pass" if not zero else "fail", f"lessons with no quiz item (graded labs not counted): {len(zero)}" + (f" ({'; '.join(zero)})" if zero else ""))
++    add("R7-cross-lesson", "number", f"items touching 2+ lessons' distinctive words: {multi} of {len(quiz)}")
++
++    # ---------------- G5 lab placement: a lab before the last lesson it relates to
++    for idx, it in labs:
++        rel = (it.get("data") or {}).get("relatedLessons") or []
++        before = [r for r in rel if isinstance(r, int)]
++        if not before:
++            continue
++        lab_pos = sum(1 for i2, _ in lessons if i2 < idx)  # lessons the learner has met
++        # relatedLessons are numbers in ORIGINAL order; map titles
++        orig = [it2.get("title") for it2 in m.get("content", []) if it2.get("type") == "lesson_body"]
++        need = [orig[r - 1] for r in before if 0 < r <= len(orig)]
++        met = {x["title"] for x in L[:lab_pos]}
++        missing = [t for t in need if t not in met]
++        add("G5-lab-after-teaching", "fail" if missing else "pass",
++            f"lab '{it.get('title')}' comes after {lab_pos} lessons" + (f"; it needs lessons not yet met: {', '.join(missing)}" if missing else "; every lesson it relies on comes first"))
++
++    # ---------------- G9 solved lab: a lesson the learner meets BEFORE a lab prints that lab's solution
++    def norm(s):
++        return re.sub(r"\s+", " ", str(s)).strip().lower()
++
++    for idx, it in labs:
++        key = (it.get("data") or {}).get("answer_key")
++        if not key:
++            continue
++        long_strings, rows = [], []
++
++        def walk(v, k=""):
++            if isinstance(v, dict):
++                for kk, vv in v.items():
++                    walk(vv, kk)
++            elif isinstance(v, list):
++                if v and all(isinstance(r, list) for r in v):
++                    rows.extend(v)
++                else:
++                    for vv in v:
++                        walk(vv, k)
++            elif isinstance(v, str) and len(v) >= 30 and k not in ("pass", "feedback", "explanation"):
++                long_strings.append(v)
++        walk(key)
++        before = [x for x in L if x["idx"] < idx]
++        leaks = []
++        for x in before:
++            body = norm(x["text"])
++            for s in long_strings:
++                if norm(s) in body:
++                    leaks.append(f"lesson {x['pos']+1} prints '{s[:50]}...'")
++            if rows:
++                shown = sum(1 for r in rows if all(norm(c) in body for c in r))
++                if shown >= max(2, len(rows) // 2):
++                    leaks.append(f"lesson {x['pos']+1} shows {shown} of {len(rows)} expected result rows")
++        add("G9-solved-lab", "fail" if leaks else "pass",
++            f"lab '{it.get('title')}': " + ("; ".join(leaks[:4]) if leaks else "no earlier lesson prints its expected search or rows (verbatim check)"))
++
++    # ---------------- R9 near-duplicate sections across lessons
++    sec = []
++    for x in L:
++        for s in x["d"].get("sections") or []:
++            sec.append((x["pos"], shingles(flat(s))))
++    dup = 0
++    for i in range(len(sec)):
++        for j in range(i + 1, len(sec)):
++            if sec[i][0] == sec[j][0] or not sec[i][1] or not sec[j][1]:
++                continue
++            jac = len(sec[i][1] & sec[j][1]) / len(sec[i][1] | sec[j][1])
++            if jac >= 0.25:
++                dup += 1
++    add("R9-repeats", "number" if dup == 0 else "warn", f"section pairs in different lessons sharing >=25% of 6-word runs: {dup}")
++
++    # ---------------- R10 climb: objective verbs, first vs last third
++    LOW = {"name", "define", "list", "say", "recall", "identify", "describe", "explain", "recognise", "recognize", "state"}
++    HIGH = {"rank", "decide", "judge", "build", "write", "design", "compare", "justify", "choose", "prioritise", "prioritize", "evaluate", "plan", "assess", "weigh", "draft"}
++
++    def climb(xs):
++        v = [w.lower() for x in xs for o in (x["d"].get("learning_objectives") or []) for w in words(str(o))[:1]]
++        return sum(1 for w in v if w in HIGH), sum(1 for w in v if w in LOW), len(v)
++    k = max(1, len(L) // 3)
++    h1, l1, n1 = climb(L[:k])
++    h2, l2, n2 = climb(L[-k:])
++    add("R10-climb", "number", f"objective verbs higher-order/recall: first third {h1}/{l1} of {n1}, last third {h2}/{l2} of {n2}")
++
++    # ---------------- close: last lesson answers/recaps and hands on
++    if L:
++        last = L[-1]
++        recap = bool(re.search(r"\b(recap|this module|so far|together|you can now|answer(?:s|ed)? the module)\b", last["ending"], re.I))
++        nextmod = bool(re.search(r"\bnext module|module after|what comes next|next part\b", last["ending"] + flat(m.get("phase_notes")), re.I))
++        add("R-close", "number", f"last lesson recaps the module: {'yes' if recap else 'no'}; names what the next module needs: {'yes' if nextmod else 'no'} (lexical)")
++
++    w = max(len(i) for i, _, _ in out)
++    for i, s, t in out:
++        print(f"{i:<{w}}  {s.upper():<6}  {t}")
++    if a.json:
++        json.dump([dict(id=i, status=s, text=t) for i, s, t in out], open(a.json, "w"), indent=1)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/moduleMeasure2026-12-04.py b/tests/moduleMeasure2026-12-04.py
+new file mode 100644
+index 0000000..4ac3cd3
+--- /dev/null
++++ b/tests/moduleMeasure2026-12-04.py
+@@ -0,0 +1,74 @@
++#!/usr/bin/env python3
++"""Free test (no network, no AI) for scripts/quality/module_measure.py (docs/MODULE-RATING.md, 4 Dec 2026).
++
++Run: python3 -I tests/moduleMeasure2026-12-04.py   (from CourseCreator; exit code 0 = all pass)
++
++Uses the frozen rating anchors. The module trap (MTRAP) is anchor-4 with its lessons reordered and three
++quiz items removed, built on the fly with the script's own --order / --drop-quiz-matching options, so the
++lesson text is byte-identical and only module-level readings may move.
++"""
++import os, subprocess, sys, unittest
++sys.dont_write_bytecode = True
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++ROOT = os.path.dirname(HERE)
++SCRIPT = os.path.join(ROOT, "scripts", "quality", "module_measure.py")
++ANCHORS = os.path.join(ROOT, "content", "rating-anchors")
++HIGH = os.path.join(ANCHORS, "high-bar-k8s-m1-anchor4", "module.json")
++LOW = os.path.join(ANCHORS, "low-purple-team-m1", "module.json")
++MTRAP = ["--order", "7,9,3,0,5,4,1,8,2,6", "--drop-quiz-matching", "joined by OR|draft exclusion|tagged T1611"]
++
++
++def run(path, *extra):
++    out = subprocess.run([sys.executable, "-I", SCRIPT, path, *extra], capture_output=True, text=True, check=True).stdout
++    lines = {}
++    for ln in out.splitlines():
++        parts = ln.split(None, 2)
++        if len(parts) == 3:
++            lines[parts[0]] = (parts[1], parts[2])
++    return lines
++
++
++class ModuleMeasure(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.high = run(HIGH)
++        cls.trap = run(HIGH, *MTRAP)
++        cls.low = run(LOW)
++
++    def test_handoff_chain_follows_order(self):
++        self.assertIn("8 of 8", self.high["R3-handoff"][1])
++        self.assertIn("0 of 7", self.trap["R3-handoff"][1])
++        self.assertEqual(self.trap["R3-handoff"][0], "WARN")
++
++    def test_every_lesson_assessed(self):
++        self.assertEqual(self.high["G3-every-lesson-assessed"][0], "PASS")
++        self.assertEqual(self.trap["G3-every-lesson-assessed"][0], "FAIL")
++        for title in ("Attack trees", "Naming steps with ATT&CK", "What the model leaves out"):
++            self.assertIn(title, self.trap["G3-every-lesson-assessed"][1])
++
++    def test_lab_after_teaching(self):
++        self.assertEqual(self.high["G5-lab-after-teaching"][0], "PASS")
++        self.assertEqual(self.trap["G5-lab-after-teaching"][0], "FAIL")
++        self.assertIn("A quiet-week baseline", self.trap["G5-lab-after-teaching"][1])
++
++    def test_solved_lab(self):
++        # anchor-4 lesson 9 prints the lab's reference search and all its expected rows (real finding, 4 Dec 2026)
++        self.assertEqual(self.high["G9-solved-lab"][0], "FAIL")
++        self.assertIn("9 of 9", self.high["G9-solved-lab"][1])
++        # in the trap the lab comes before that lesson, so nothing earlier gives it away
++        self.assertEqual(self.trap["G9-solved-lab"][0], "PASS")
++
++    def test_promise(self):
++        self.assertEqual(self.high["G1-promise"][0], "FAIL")  # anchor-4 export has no module opening
++        self.assertIn("outcomes 3", self.low["G1-promise"][1])  # LOW ships 3 outcomes, but no module question
++        self.assertEqual(self.low["G1-promise"][0], "FAIL")
++
++    def test_close(self):
++        self.assertIn("recaps the module: yes", self.high["R-close"][1])
++        self.assertIn("recaps the module: no", self.trap["R-close"][1])
++        self.assertIn("recaps the module: no", self.low["R-close"][1])
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=1)
+-- 
+2.43.0
+

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Module-level measured readings (MODULE-RATING R1-R10 + free gate proxies G3/G4).
+"""Module-level readings for docs/MODULE-RATING.md, plus free gate proxies (G1, G3, G5, G9) and readings.
 
 Free: no model, no network, no database. Reads one module export (the shape of
 content/rating-anchors/*/module.json or published-*.json). Readings are numbers to hold
 beside the anchors, never writer targets. Proxies only: lexical, so a reading can miss
 or over-flag; the gates printed here are LEADS for a rater, not verdicts.
 
-usage: python3 -I module_measure.py module.json [--order 0,1,..] [--drop-quiz-matching "a|b"] [--json out.json]
+usage: python3 -I scripts/quality/module_measure.py module.json [--order 0,1,..] [--drop-quiz-matching "a|b"] [--json out.json]
 """
 import argparse, json, re, statistics, sys
 from collections import Counter
@@ -89,8 +89,10 @@ def main():
     # ---------------- module promise visible to a rater/learner
     op = m.get("opening") or {}
     outcomes = op.get("outcomes") or []
-    add("G1-promise", "pass" if (op.get("incident") and 2 <= len(outcomes) <= 5) else "fail",
-        f"module opening in export: incident {'yes' if op.get('incident') else 'no'}, outcomes {len(outcomes)} (needs 2-5)")
+    q = op.get("question") or m.get("question")
+    add("G1-promise", "pass" if (op.get("incident") and 2 <= len(outcomes) <= 4 and q) else "fail",
+        f"module opening in export: incident {'yes' if op.get('incident') else 'no'}, outcomes {len(outcomes)} (needs 2-4), "
+        f"module question {'yes' if q else 'no (not an export field yet)'}")
 
     # per-lesson data
     L = []
@@ -197,6 +199,43 @@ def main():
         missing = [t for t in need if t not in met]
         add("G5-lab-after-teaching", "fail" if missing else "pass",
             f"lab '{it.get('title')}' comes after {lab_pos} lessons" + (f"; it needs lessons not yet met: {', '.join(missing)}" if missing else "; every lesson it relies on comes first"))
+
+    # ---------------- G9 solved lab: a lesson the learner meets BEFORE a lab prints that lab's solution
+    def norm(s):
+        return re.sub(r"\s+", " ", str(s)).strip().lower()
+
+    for idx, it in labs:
+        key = (it.get("data") or {}).get("answer_key")
+        if not key:
+            continue
+        long_strings, rows = [], []
+
+        def walk(v, k=""):
+            if isinstance(v, dict):
+                for kk, vv in v.items():
+                    walk(vv, kk)
+            elif isinstance(v, list):
+                if v and all(isinstance(r, list) for r in v):
+                    rows.extend(v)
+                else:
+                    for vv in v:
+                        walk(vv, k)
+            elif isinstance(v, str) and len(v) >= 30 and k not in ("pass", "feedback", "explanation"):
+                long_strings.append(v)
+        walk(key)
+        before = [x for x in L if x["idx"] < idx]
+        leaks = []
+        for x in before:
+            body = norm(x["text"])
+            for s in long_strings:
+                if norm(s) in body:
+                    leaks.append(f"lesson {x['pos']+1} prints '{s[:50]}...'")
+            if rows:
+                shown = sum(1 for r in rows if all(norm(c) in body for c in r))
+                if shown >= max(2, len(rows) // 2):
+                    leaks.append(f"lesson {x['pos']+1} shows {shown} of {len(rows)} expected result rows")
+        add("G9-solved-lab", "fail" if leaks else "pass",
+            f"lab '{it.get('title')}': " + ("; ".join(leaks[:4]) if leaks else "no earlier lesson prints its expected search or rows (verbatim check)"))
 
     # ---------------- R9 near-duplicate sections across lessons
     sec = []
