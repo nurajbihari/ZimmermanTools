@@ -6,6 +6,7 @@ ap.add_argument('--order');ap.add_argument('--drop-quiz-matching',default='');ap
 a=ap.parse_args()
 m=json.load(open(a.src))
 items=m['content']
+MODULE_LEVEL=('opening','phase_notes','case_file')
 if a.order: items=[items[int(i)] for i in a.order.split(',')]
 o=[]
 w=o.append
@@ -22,6 +23,9 @@ def txt(v,ind=''):
             if k in('id','stable_id','status','order','replaces_item_id','type_note','isBenignTwin','records_note','entityIds','package_id','order_ids'):continue
             if isinstance(x,(dict,list)): w(f"{ind}{k}:"); txt(x,ind+'  ')
             else: w(f"{ind}{k}: {x}")
+for key in MODULE_LEVEL:
+    if m.get(key):
+        w(f"\n==================== MODULE {key.upper()} (shown before the first lesson) ===================="); txt(m[key])
 LESSON_ORDER=['purpose','learning_objectives','prerequisites','opening','opening_scenario','opening_question','opening_exhibit','key_terms','sections','examples','demonstration','real_world_context','practical_application','guided_practice','independent_practice','common_mistakes','troubleshooting','knowledge_checks','summary','student_takeaways','ending','sources']
 for n,it in enumerate(items,1):
     d=it['data']
